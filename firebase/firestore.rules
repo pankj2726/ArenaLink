@@ -1,0 +1,49 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isMember(uid) {
+      return exists(/databases/$(database)/documents/groups/friends/members/$(uid));
+    }
+
+    function validSummary(data) {
+      return data.keys().hasOnly([
+          'day', 'provider_id', 'model_id', 'requests',
+          'input_tokens', 'output_tokens',
+          'errors_429', 'errors_402', 'errors_5xx', 'errors_other',
+          'limit_events', 'gateway_version', 'synced_at'
+        ])
+        && data.requests is int && data.requests >= 0
+        && data.day is string
+        && data.provider_id is string
+        && data.model_id is string
+        && data.gateway_version is string;
+    }
+
+    // Membership is written by the owner in the Firebase console only.
+    match /groups/friends/members/{uid} {
+      allow read: if signedIn() && isMember(request.auth.uid);
+      allow write: if false;
+    }
+
+    // A member writes only their own summaries; members read the group view.
+    match /summaries/{uid}/days/{docId} {
+      allow read: if signedIn() && isMember(request.auth.uid) && isMember(uid);
+      allow create, update: if signedIn()
+        && request.auth.uid == uid
+        && isMember(uid)
+        && validSummary(request.resource.data);
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
