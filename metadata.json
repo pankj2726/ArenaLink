@@ -1,0 +1,5 @@
+{
+  "name": "ArenaLink Free",
+  "description": "Personal model gateway with an encrypted local vault, strict provider routing, prompt library, manual blind battles, and counts-only group summaries.",
+  "requestFramePermissions": []
+}

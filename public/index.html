@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ArenaLink Free — Personal Model Gateway</title>
+  <meta name="description" content="Personal model gateway with an encrypted local vault, strict provider routing, prompt library, manual blind battles, and counts-only group summaries.">
+  <meta property="og:title" content="ArenaLink Free — Personal Model Gateway">
+  <meta property="og:description" content="Personal model gateway with an encrypted local vault, strict provider routing, prompt library, manual blind battles, and counts-only group summaries.">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">AL</span>
+      <div>
+        <h1 class="brand-title">ArenaLink Free</h1>
+        <p class="brand-sub">Personal model gateway</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span id="vault-chip" class="chip">Vault: locked</span>
+      <button id="btn-lock-top" type="button" class="btn btn-secondary hidden">Lock vault</button>
+    </div>
+  </header>
+
+  <nav id="main-nav" class="nav hidden" aria-label="Gateway screens">
+    <button type="button" class="nav-tab active" data-screen="home">Home</button>
+    <button type="button" class="nav-tab" data-screen="direct">Direct</button>
+    <button type="button" class="nav-tab" data-screen="battle">Battle</button>
+    <button type="button" class="nav-tab" data-screen="import">Import</button>
+    <button type="button" class="nav-tab" data-screen="keys">Keys</button>
+    <button type="button" class="nav-tab" data-screen="clients">Clients</button>
+    <button type="button" class="nav-tab" data-screen="sync">Sync</button>
+    <button type="button" class="nav-tab" data-screen="settings">Settings</button>
+  </nav>
+
+  <main class="container">
+    <div id="banner" class="banner hidden" role="alert" aria-live="polite"></div>
+
+    <!-- UNLOCK / SETUP SCREEN -->
+    <section id="screen-unlock" class="screen">
+      <div class="narrow">
+        <div class="card">
+          <h2 id="unlock-heading">Create owner passphrase</h2>
+          <p id="unlock-desc" class="muted">
+            Your passphrase derives the AES-256-GCM vault key in memory using scrypt. The passphrase is never stored.
+          </p>
+          <form id="form-unlock" novalidate>
+            <div class="field">
+              <label for="input-passphrase">Owner passphrase</label>
+              <input id="input-passphrase" type="password" autocomplete="off" placeholder="At least 12 characters" required>
+              <span class="hint">Keys are encrypted in the vault and cleared whenever you lock.</span>
+              <span id="error-passphrase" class="error hidden" role="alert"></span>
+            </div>
+            <div id="field-confirm" class="field">
+              <label for="input-passphrase-confirm">Confirm passphrase</label>
+              <input id="input-passphrase-confirm" type="password" autocomplete="off" placeholder="Re-enter passphrase">
+            </div>
+            <div class="actions">
+              <button id="btn-unlock-submit" type="submit" class="btn btn-primary">Create vault</button>
+            </div>
+          </form>
+        </div>
+        <div class="card spacer-top">
+          <h3>Hard boundaries</h3>
+          <ul class="plain-list">
+            <li>No cookie or session-header connections (R1).</li>
+            <li>Manual handoff only — no page scraping or clipboard capture (R2, R3).</li>
+            <li>No key pooling or same-provider fallback after a limit error (R5).</li>
+            <li>Prompts, responses, and keys never leave this gateway's sync boundary (R8).</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- HOME SCREEN -->
+    <section id="screen-home" class="screen hidden">
+      <div class="section-head">
+        <h2>Gateway overview</h2>
+        <button type="button" class="btn btn-primary" data-goto="direct">Open Direct</button>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <p class="label-mono">GATEWAY</p>
+          <p id="home-version" class="stat">v0.1.0</p>
+          <p id="home-host" class="muted mono">127.0.0.1:8080</p>
+        </div>
+        <div class="card">
+          <p class="label-mono">VAULT</p>
+          <p id="home-vault-state" class="stat">Unlocked</p>
+          <p id="home-kdf" class="muted mono">scrypt N=32768</p>
+        </div>
+        <div class="card">
+          <p class="label-mono">LOCAL WORKSPACE</p>
+          <p id="home-workspace-stat" class="stat">0</p>
+          <p id="home-workspace-detail" class="muted">prompts · imports · battles</p>
+        </div>
+      </div>
+
+      <div class="grid-2 spacer-top">
+        <div class="card">
+          <h3>Providers</h3>
+          <div id="home-providers-list" class="stack"></div>
+          <div class="actions spacer-top">
+            <button type="button" class="btn btn-secondary" data-goto="keys">Manage keys</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Last 7 days usage</h3>
+          <div class="grid-2-tight">
+            <div>
+              <p class="label-mono">REQUESTS</p>
+              <p id="home-usage-requests" class="stat-sm mono">0</p>
+            </div>
+            <div>
+              <p class="label-mono">LIMIT EVENTS</p>
+              <p id="home-usage-limits" class="stat-sm mono">0</p>
+            </div>
+            <div>
+              <p class="label-mono">INPUT TOKENS</p>
+              <p id="home-usage-in" class="stat-sm mono">0</p>
+            </div>
+            <div>
+              <p class="label-mono">OUTPUT TOKENS</p>
+              <p id="home-usage-out" class="stat-sm mono">0</p>
+            </div>
+          </div>
+          <p class="hint spacer-top">Usage rows store counts only. Message text is never logged.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- DIRECT SCREEN -->
+    <section id="screen-direct" class="screen hidden">
+      <div class="section-head">
+        <h2>Direct workspace</h2>
+        <button id="btn-new-conv" type="button" class="btn btn-primary">New conversation</button>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Conversations</h3>
+          <div id="conv-list" class="stack"></div>
+          <div id="conv-detail" class="hidden spacer-top divider-top">
+            <div class="row-between">
+              <h4 id="conv-detail-title"></h4>
+              <button id="btn-delete-conv" type="button" class="btn btn-danger btn-sm">Delete</button>
+            </div>
+            <div id="conv-messages" class="message-list"></div>
+            <form id="form-conv-message" class="spacer-top">
+              <div class="field">
+                <label for="conv-msg-role">Role</label>
+                <select id="conv-msg-role">
+                  <option value="user">user</option>
+                  <option value="assistant">assistant</option>
+                  <option value="system">system</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="conv-msg-content">Message or note</label>
+                <textarea id="conv-msg-content" rows="3" placeholder="Save a local message or note"></textarea>
+              </div>
+              <div class="actions">
+                <button type="submit" class="btn btn-primary">Save message</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Prompt library</h3>
+          <div class="field">
+            <label for="prompt-search">Search prompts</label>
+            <input id="prompt-search" type="search" placeholder="Filter by title or body">
+          </div>
+          <form id="form-prompt" class="spacer-top">
+            <div class="field">
+              <label for="prompt-title">Prompt title</label>
+              <input id="prompt-title" type="text" placeholder="e.g. Compare architecture trade-offs" required>
+            </div>
+            <div class="field">
+              <label for="prompt-body">Prompt body</label>
+              <textarea id="prompt-body" rows="3" placeholder="Write the reusable prompt here" required></textarea>
+            </div>
+            <div class="actions">
+              <button type="submit" class="btn btn-secondary">Save prompt</button>
+            </div>
+          </form>
+          <div id="prompt-list" class="stack spacer-top divider-top"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BATTLE SCREEN -->
+    <section id="screen-battle" class="screen hidden">
+      <div class="section-head">
+        <h2>Blind battles</h2>
+        <span class="chip">Manual voting</span>
+      </div>
+      <p class="notice arena-notice"></p>
+
+      <div class="card spacer-top">
+        <h3>Create manual battle</h3>
+        <p class="muted">Pick two saved imports. They are assigned to A and B at random until you vote.</p>
+        <form id="form-battle" class="spacer-top">
+          <div class="field">
+            <label for="battle-prompt">Prompt used</label>
+            <input id="battle-prompt" type="text" placeholder="What prompt did you ask both sources?" required>
+          </div>
+          <div class="grid-2-tight">
+            <div class="field">
+              <label for="battle-imp-a">First import</label>
+              <select id="battle-imp-a" required></select>
+            </div>
+            <div class="field">
+              <label for="battle-imp-b">Second import</label>
+              <select id="battle-imp-b" required></select>
+            </div>
+          </div>
+          <div class="actions">
+            <button type="submit" class="btn btn-primary">Start battle</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="battle-list" class="stack spacer-top"></div>
+
+      <div class="card spacer-top">
+        <h3>Leaderboard</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Source</th>
+                <th>Votes for</th>
+                <th>Battles</th>
+              </tr>
+            </thead>
+            <tbody id="leaderboard-body">
+              <tr><td colspan="3" class="muted">No votes recorded yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- IMPORT SCREEN -->
+    <section id="screen-import" class="screen hidden">
+      <div class="section-head">
+        <h2>Manual import</h2>
+        <a id="arena-handoff-link" class="btn btn-secondary hidden" target="_blank" rel="noopener">Open manual site</a>
+      </div>
+      <p class="notice arena-notice"></p>
+
+      <div class="grid-2 spacer-top">
+        <div class="card">
+          <h3>Paste response</h3>
+          <form id="form-import">
+            <div class="field">
+              <label for="import-source">Source label</label>
+              <input id="import-source" type="text" maxlength="60" placeholder="e.g. Manual source A" required>
+              <span class="hint">1 to 60 characters. Stored locally only.</span>
+            </div>
+            <div class="field">
+              <label for="import-model">Model label (optional)</label>
+              <input id="import-model" type="text" maxlength="120" placeholder="unknown until revealed">
+            </div>
+            <div class="field">
+              <label for="import-text">Pasted text</label>
+              <textarea id="import-text" rows="7" maxlength="200000" placeholder="Paste the text verbatim" required></textarea>
+            </div>
+            <div class="actions">
+              <button type="submit" class="btn btn-primary">Save import</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>Saved imports</h3>
+          <div id="import-list" class="stack"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- KEYS SCREEN -->
+    <section id="screen-keys" class="screen hidden">
+      <div class="section-head">
+        <h2>Providers and keys</h2>
+        <span class="chip">Owner-only connections</span>
+      </div>
+      <div id="providers-list" class="stack"></div>
+
+      <div class="card spacer-top">
+        <h3>Add OpenRouter connection</h3>
+        <p class="muted">Keys are encrypted with AES-256-GCM before storage and never returned by any API endpoint.</p>
+        <form id="form-connection" class="spacer-top">
+          <div class="grid-2-tight">
+            <div class="field">
+              <label for="conn-label">Connection label</label>
+              <input id="conn-label" type="text" placeholder="e.g. Personal chat key" required>
+            </div>
+            <div class="field">
+              <label for="conn-purpose">Purpose</label>
+              <input id="conn-purpose" type="text" placeholder="e.g. everyday coding and chat" required>
+            </div>
+          </div>
+          <div class="grid-2-tight">
+            <div class="field">
+              <label for="conn-key">API key</label>
+              <input id="conn-key" type="password" autocomplete="off" placeholder="sk-or-..." required>
+            </div>
+            <div class="field">
+              <label for="conn-cap">Spend cap USD (optional)</label>
+              <input id="conn-cap" type="number" min="0" step="0.01" placeholder="5.00">
+              <span class="hint">Informational only when the provider does not report per-call cost.</span>
+            </div>
+          </div>
+          <div class="checkbox-row">
+            <input id="conn-confirm" type="checkbox" required>
+            <label for="conn-confirm">I confirm this account and key belong only to me (never shared or pooled).</label>
+          </div>
+          <div class="actions spacer-top">
+            <button type="submit" class="btn btn-primary">Add connection</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- CLIENTS SCREEN -->
+    <section id="screen-clients" class="screen hidden">
+      <div class="section-head">
+        <h2>Client tokens</h2>
+        <span class="chip">SHA-256 digests only</span>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Create client</h3>
+          <form id="form-client">
+            <div class="field">
+              <label for="client-name">Client name</label>
+              <input id="client-name" type="text" placeholder="e.g. phone-chat" required>
+            </div>
+            <fieldset class="fieldset">
+              <legend>Scopes</legend>
+              <div class="checkbox-row">
+                <input id="scope-chat" type="checkbox" value="chat" checked>
+                <label for="scope-chat">chat — models and completions</label>
+              </div>
+              <div class="checkbox-row">
+                <input id="scope-workspace" type="checkbox" value="workspace">
+                <label for="scope-workspace">workspace — prompts, imports, battles, export</label>
+              </div>
+              <div class="checkbox-row">
+                <input id="scope-admin" type="checkbox" value="admin">
+                <label for="scope-admin">admin — keys, clients, vault, sync</label>
+              </div>
+            </fieldset>
+            <div class="actions spacer-top">
+              <button type="submit" class="btn btn-primary">Create client</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>Active and revoked clients</h3>
+          <div id="client-list" class="stack"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SYNC SCREEN -->
+    <section id="screen-sync" class="screen hidden">
+      <div class="section-head">
+        <h2>Group summary sync</h2>
+        <span id="sync-chip" class="chip">Charter unsigned</span>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Group charter</h3>
+          <ol class="charter-list">
+            <li>Members are named individuals. Keys and accounts are never shared, pooled or rotated between members.</li>
+            <li>Each member is responsible for their own provider accounts and for complying with those providers' terms.</li>
+            <li>The group sees only day, provider, model, request counts, token counts, error counts, limit events and gateway version.</li>
+            <li>Prompts, responses, provider keys, connection labels and anything else on the device are never sent.</li>
+            <li>Any member can stop syncing, and can delete their own summaries, at any time.</li>
+            <li>No member uses another member's gateway, connections or dashboard login.</li>
+            <li>The owner keeps the group list up to date and removes a member's access when asked.</li>
+          </ol>
+          <div class="actions spacer-top">
+            <button id="btn-sign-charter" type="button" class="btn btn-secondary">Sign charter</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Sync control</h3>
+          <p id="sync-status-text" class="muted">Loading sync status…</p>
+          <div class="actions spacer-top">
+            <button id="btn-sync-now" type="button" class="btn btn-primary">Sync now</button>
+            <button id="btn-delete-summaries" type="button" class="btn btn-danger">Delete my summaries</button>
+          </div>
+          <div id="sync-preview" class="spacer-top hidden">
+            <p class="label-mono">LAST SYNCED COUNTS (NO CONTENT)</p>
+            <pre id="sync-preview-json" class="code-box"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS SCREEN -->
+    <section id="screen-settings" class="screen hidden">
+      <div class="section-head">
+        <h2>Settings</h2>
+        <button id="btn-lock-settings" type="button" class="btn btn-secondary">Lock vault</button>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Gateway policy</h3>
+          <div class="field">
+            <label for="setting-host">Standalone bind host (read-only)</label>
+            <input id="setting-host" type="text" value="127.0.0.1" readonly class="mono">
+            <span class="hint">Rule R6 rejects any non-localhost host value in standalone mode.</span>
+          </div>
+          <div class="actions spacer-top">
+            <button id="btn-export-json" type="button" class="btn btn-primary">Export JSON</button>
+            <button id="btn-export-md" type="button" class="btn btn-secondary">Export Markdown</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Encrypted vault backup</h3>
+          <div class="actions">
+            <button id="btn-vault-export" type="button" class="btn btn-secondary">Export vault backup</button>
+          </div>
+          <div class="field spacer-top">
+            <label for="vault-backup-text">Encrypted JSON lines</label>
+            <textarea id="vault-backup-text" rows="5" class="mono" placeholder="Exported encrypted records appear here, or paste a backup to restore"></textarea>
+          </div>
+          <div class="actions">
+            <button id="btn-vault-import" type="button" class="btn btn-secondary">Import backup</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ONE-TIME TOKEN SHEET -->
+  <div id="sheet-backdrop" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet">
+      <h3 id="sheet-title">Copy the client token now</h3>
+      <p id="sheet-desc" class="muted">It will not be shown again. Only its SHA-256 digest is stored.</p>
+      <pre id="sheet-token" class="code-box mono"></pre>
+      <div class="actions spacer-top">
+        <button id="btn-sheet-close" type="button" class="btn btn-primary">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
